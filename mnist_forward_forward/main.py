@@ -33,9 +33,9 @@ class Net(torch.nn.Module):
     def __init__(self, dims):
 
         super().__init__()
-        self.layers = []
+        self.layers = nn.ModuleList()
         for d in range(len(dims) - 1):
-            self.layers = self.layers + [Layer(dims[d], dims[d + 1]).to(device)]
+            self.layers.append(Layer(dims[d], dims[d + 1]).to(device))
 
     def predict(self, x):
         goodness_per_label = []
