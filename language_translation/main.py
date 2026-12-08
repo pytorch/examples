@@ -150,6 +150,7 @@ def train(model, train_dl, loss_fn, optim, special_symbols, opts):
     return losses / len(list(train_dl))
 
 # Check the model accuracy on the validation dataset
+@torch.no_grad()
 def validate(model, valid_dl, loss_fn, special_symbols):
     
     # Object for accumulating losses
