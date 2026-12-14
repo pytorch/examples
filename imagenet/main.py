@@ -106,6 +106,13 @@ def main():
 
     args.distributed = args.world_size > 1 or args.multiprocessing_distributed
 
+    # Distributed launchers such as torchrun start one process per GPU and
+    # describe the whole job through RANK and WORLD_SIZE. They also export
+    # LOCAL_WORLD_SIZE, which is greater than one exactly when they spawned the
+    # per-GPU processes themselves, so don't spawn (and renumber) them again.
+    args.spawn_workers = not (args.dist_url == "env://"
+                              and int(os.environ.get("LOCAL_WORLD_SIZE", 1)) > 1)
+
     use_accel = not args.no_accel and torch.accelerator.is_available()
 
     if use_accel:
@@ -123,12 +130,18 @@ def main():
         ngpus_per_node = 1
 
     if args.multiprocessing_distributed:
-        # Since we have ngpus_per_node processes per node, the total world_size
-        # needs to be adjusted accordingly
-        args.world_size = ngpus_per_node * args.world_size
-        # Use torch.multiprocessing.spawn to launch distributed processes: the
-        # main_worker process function
-        mp.spawn(main_worker, nprocs=ngpus_per_node, args=(ngpus_per_node, args))
+        if args.spawn_workers:
+            # Since we have ngpus_per_node processes per node, the total world_size
+            # needs to be adjusted accordingly
+            args.world_size = ngpus_per_node * args.world_size
+            # Use torch.multiprocessing.spawn to launch distributed processes: the
+            # main_worker process function
+            mp.spawn(main_worker, nprocs=ngpus_per_node, args=(ngpus_per_node, args))
+        else:
+            # The launcher already started one process per GPU, so run the worker
+            # directly; RANK and WORLD_SIZE come from the environment and
+            # LOCAL_RANK selects the GPU of this process.
+            main_worker(int(os.environ["LOCAL_RANK"]), ngpus_per_node, args)
     else:
         # Simply call main_worker function
         main_worker(args.gpu, ngpus_per_node, args)
@@ -150,7 +163,7 @@ def main_worker(gpu, ngpus_per_node, args):
     if args.distributed:
         if args.dist_url == "env://" and args.rank == -1:
             args.rank = int(os.environ["RANK"])
-        if args.multiprocessing_distributed:
+        if args.multiprocessing_distributed and getattr(args, "spawn_workers", True):
             # For multiprocessing distributed training, rank needs to be the
             # global rank among all the processes
             args.rank = args.rank * ngpus_per_node + gpu
